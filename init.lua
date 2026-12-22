@@ -1018,14 +1018,37 @@ require('lazy').setup({
       },
     },
     config = function(_, opts)
-      -- Setup nvim-treesitter
-      require('nvim-treesitter').setup(opts)
+      local ts = require 'nvim-treesitter'
+      ts.setup(opts)
 
-      -- Enable treesitter highlighting for all supported languages
+      -- On the `main` branch parsers are not installed automatically: `install` is
+      -- async, a no-op for parsers already present, and needs `tree-sitter-cli` and
+      -- a C compiler. See `:help nvim-treesitter.install()`.
+      ts.install(opts.ensure_installed)
+
+      ---Starts treesitter for a buffer, but only if a parser for `lang` can be loaded.
+      ---@param buf integer
+      ---@param lang string
+      local function attach(buf, lang)
+        if not vim.api.nvim_buf_is_valid(buf) then return end
+        if not vim.treesitter.language.add(lang) then return end
+        vim.treesitter.start(buf, lang)
+      end
+
+      local available = ts.get_available()
+
       vim.api.nvim_create_autocmd('FileType', {
-        pattern = { 'bash', 'c', 'html', 'lua', 'markdown', 'vim', 'python' },
-        callback = function()
-          vim.treesitter.start()
+        group = vim.api.nvim_create_augroup('treesitter-attach', { clear = true }),
+        desc = 'Start treesitter, installing the parser first if it is missing',
+        callback = function(args)
+          local lang = vim.treesitter.language.get_lang(args.match)
+          if not lang then return end
+
+          if vim.tbl_contains(ts.get_installed 'parsers', lang) then
+            attach(args.buf, lang)
+          elseif vim.tbl_contains(available, lang) then
+            ts.install(lang):await(function() attach(args.buf, lang) end)
+          end
         end,
       })
     end,
