@@ -147,6 +147,17 @@ end
 --  See `:help hlsearch`
 vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 
+-- LSP floats (hover, signature help, diagnostics): keep &nbsp; and markup
+-- concealed on the cursor line too. Neovim sets concealcursor = '' there,
+-- which shows raw &nbsp; entities from pyright docstrings under the cursor.
+local open_floating_preview = vim.lsp.util.open_floating_preview
+---@diagnostic disable-next-line: duplicate-set-field
+function vim.lsp.util.open_floating_preview(...)
+  local bufnr, winid = open_floating_preview(...)
+  vim.wo[winid].concealcursor = 'n'
+  return bufnr, winid
+end
+
 -- Diagnostic keymaps
 vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
 
