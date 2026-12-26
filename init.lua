@@ -638,6 +638,42 @@ require('lazy').setup({
       local capabilities = vim.lsp.protocol.make_client_capabilities()
       capabilities = vim.tbl_deep_extend('force', capabilities, require('cmp_nvim_lsp').default_capabilities())
 
+      -- Ask uv which interpreter pyright should use, so imports, hover docs
+      -- and type errors come from the project's own env.
+      --  * `uv python find` walks up from `dir` to the nearest .venv.
+      --  * For PEP 723 scripts (`# /// script`), `uv python find --script`
+      --    returns the script's cached env. That env only exists after
+      --    `uv sync --script <file>` (or a first `uv run`).
+      --  * If uv fails or is missing, fall back to `python3` on PATH.
+      local function uv_python(dir, script)
+        local cmd = { 'uv', 'python', 'find' }
+        if script then
+          vim.list_extend(cmd, { '--script', script })
+        end
+        local ok, res = pcall(function()
+          return vim.system(cmd, { cwd = dir, text = true }):wait(5000)
+        end)
+        if ok and res.code == 0 then
+          local path = vim.trim(res.stdout)
+          if path ~= '' then
+            return path
+          end
+        end
+        return vim.fn.exepath 'python3'
+      end
+
+      local function is_pep723_script(file)
+        if file == '' or vim.fn.filereadable(file) == 0 then
+          return false
+        end
+        for _, line in ipairs(vim.fn.readfile(file, '', 50)) do
+          if line == '# /// script' then
+            return true
+          end
+        end
+        return false
+      end
+
       -- Enable the following language servers
       --  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
       --
@@ -676,15 +712,22 @@ require('lazy').setup({
         -- install pyright with 'MasonInstall pyright' before
         -- adding this code.
         pyright = {
+          -- Pick the interpreter per project when the client starts.
+          before_init = function(_, config)
+            local file = vim.api.nvim_buf_get_name(0)
+            local file_dir = vim.fs.dirname(file)
+            local dir = config.root_dir or file_dir
+            local script = is_pep723_script(file) and vim.fs.basename(file) or nil
+            config.settings.python.pythonPath = uv_python(script and file_dir or dir, script)
+          end,
           settings = {
             pyright = {
               -- Let ruff handle imports organization
               disableOrganizeImports = true,
             },
             python = {
-              -- This works by expanding the current python interpreter but
-              -- mason installs pyright globally
-              pythonPath = vim.fn.exepath 'python',
+              -- Overwritten per project by `before_init` above (uv).
+              pythonPath = vim.fn.exepath 'python3',
               analysis = {
                 -- Only type checking, ruff handles the rest
                 typeCheckingMode = 'standard',
